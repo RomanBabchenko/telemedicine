@@ -104,6 +104,21 @@ export class RecordingMergeProcessor extends WorkerHost implements OnModuleInit 
       return;
     }
 
+    // A consultation has two sides; a file with only one of them is almost
+    // always a missed egress (catch-up skipped a track, lost webhook, failed
+    // egress), not a silent participant. Flag it so it's found before the
+    // complaint arrives — the merge itself still proceeds.
+    const sides = new Set(
+      inputs.map((i) => (i.participantIdentity.startsWith('doctor-') ? 'doctor' : 'patient')),
+    );
+    if (sides.size < 2) {
+      this.logger.warn(
+        `merge: recording ${recordingId} has tracks from one side only [${inputs
+          .map((i) => i.participantIdentity)
+          .join(', ')}] — the other participant will be missing from the file`,
+      );
+    }
+
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), `merge-${recordingId}-`));
     try {
       // Compute per-input delay relative to the earliest started egress so

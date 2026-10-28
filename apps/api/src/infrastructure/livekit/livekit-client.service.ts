@@ -123,6 +123,13 @@ export class LiveKitClientService {
    * Used when recording starts AFTER participants have already published —
    * the track_published webhook only fires for new publications, so we need
    * this to pick up the steady-state set.
+   *
+   * Muted tracks are included on purpose. A muted mic stays published
+   * (livekit-client keeps the track; `stopMicTrackOnMute` is off), LiveKit
+   * fires no webhook on mute/unmute, and the track's own track_published
+   * fired before the recording existed — so a participant who waited in the
+   * room with the mic off would otherwise never get an egress and be missing
+   * from the final file. The egress just writes silence until they unmute.
    */
   async listAudioTracks(roomName: string): Promise<Array<{ identity: string; trackSid: string }>> {
     try {
@@ -130,7 +137,7 @@ export class LiveKitClientService {
       const out: Array<{ identity: string; trackSid: string }> = [];
       for (const p of participants) {
         for (const t of p.tracks ?? []) {
-          if (t.type === TrackType.AUDIO && !t.muted) {
+          if (t.type === TrackType.AUDIO) {
             out.push({ identity: p.identity, trackSid: t.sid });
           }
         }
