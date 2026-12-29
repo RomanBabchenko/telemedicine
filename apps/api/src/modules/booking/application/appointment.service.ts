@@ -193,11 +193,16 @@ export class AppointmentService {
       // Unrated rows have NULL here and sink to the end either way.
       rating: ['f.clarityRating'],
     };
-    for (const key of sortKeys[filters.sort ?? 'startAt']) {
+    const primaryKeys = sortKeys[filters.sort ?? 'startAt'];
+    for (const key of primaryKeys) {
       qb.addOrderBy(key, order, 'NULLS LAST');
     }
     // Stable secondary keys so paging never repeats/skips rows on ties.
-    qb.addOrderBy('a.startAt', 'DESC').addOrderBy('a.id', 'ASC');
+    // TypeORM keys ORDER BY entries by expression, so re-adding `a.startAt`
+    // would silently REPLACE the primary direction chosen above — that made
+    // the date header in the admin list a no-op (always DESC).
+    if (!primaryKeys.includes('a.startAt')) qb.addOrderBy('a.startAt', 'DESC');
+    qb.addOrderBy('a.id', 'ASC');
 
     // offset/limit rather than skip/take: no relations are selected, so rows
     // are already 1:1 and the skip/take "distinct id" subquery is pure cost.
