@@ -7,9 +7,10 @@ import {
 } from '@nestjs/common';
 import { EventBus } from '@nestjs/cqrs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, Not, Repository } from 'typeorm';
 import { AppointmentSource, AppointmentStatus, SlotStatus } from '@telemed/shared-types';
 import type { AppointmentListSort, FeedbackResolved } from '@telemed/shared-types';
+import { SLOT_RELEASING_STATUSES } from '../domain/appointment-slot-release';
 import { Slot } from '../domain/entities/slot.entity';
 import { Appointment } from '../domain/entities/appointment.entity';
 import { ServiceType } from '../domain/entities/service-type.entity';
@@ -393,11 +394,12 @@ export class AppointmentService {
         .getOne();
       if (!newSlot) throw new NotFoundException('New slot not found');
 
-      // slotId is UNIQUE on appointments — verify no *other* appointment is
-      // already attached to this slot. (Includes both BOOKED-for-them and
-      // soft-deleted-but-still-FK rows.)
+      // slotId is UNIQUE among live appointments (partial index
+      // uq_appointment_slot_active) — verify no *other* live appointment is
+      // attached to this slot. Cancelled / no-show rows left on the slot by
+      // an earlier booking don't block it. (Includes soft-deleted rows.)
       const conflicting = await apptRepo.findOne({
-        where: { slotId: newSlot.id },
+        where: { slotId: newSlot.id, status: Not(In([...SLOT_RELEASING_STATUSES])) },
       });
       if (conflicting && conflicting.id !== appt.id) {
         throw new ConflictException('Target slot is already booked');

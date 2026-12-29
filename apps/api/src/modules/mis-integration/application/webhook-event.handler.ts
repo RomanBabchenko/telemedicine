@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger } from '@nes
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Not, Repository } from 'typeorm';
 import {
   AppointmentSource,
   AppointmentStatus,
@@ -11,6 +11,7 @@ import {
   SlotStatus,
   VerificationStatus,
 } from '@telemed/shared-types';
+import { SLOT_RELEASING_STATUSES } from '../../booking/domain/appointment-slot-release';
 import { ExternalEntityType, ExternalIdentity } from '../domain/entities/external-identity.entity';
 import { OnlineAppointmentPayload } from '../domain/ports/mis-connector';
 import { SubmitAppointmentBodyDto } from '../api/dto/submit-appointment.body.dto';
@@ -171,11 +172,22 @@ export class WebhookEventHandler {
         slot = await slotRepo.save(slot);
       }
 
-      // Check if appointment already exists for this slot
+      // Check if a LIVE appointment already exists for this slot. A
+      // cancelled / no-show row on the same slot is history, not a booking:
+      // the MIS "reschedules" as cancel + create at the same time, and
+      // adopting the dead row here handed the patient fresh invite links to
+      // an appointment they could never join (CDB, 2026-12-29). The partial
+      // unique index uq_appointment_slot_active lets a new row share the slot.
       const apptRepo = em.getRepository(Appointment);
       const existingAppt = await apptRepo.findOne({
-        where: { slotId: slot.id },
+        where: { slotId: slot.id, status: Not(In([...SLOT_RELEASING_STATUSES])) },
       });
+      if (!existingAppt && slot.status !== SlotStatus.BOOKED) {
+        // cancel() reopened the slot; the new appointment takes it again.
+        slot.status = SlotStatus.BOOKED;
+        slot.heldUntil = null;
+        slot = await slotRepo.save(slot);
+      }
       if (existingAppt) {
         // A MIS webhook landing on a platform-booked slot adopts the row —
         // flag it so MIS-scoped admins can see it.

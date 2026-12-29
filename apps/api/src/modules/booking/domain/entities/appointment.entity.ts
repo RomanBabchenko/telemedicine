@@ -1,9 +1,14 @@
-import { Column, DeleteDateColumn, Entity, Index, Unique, VersionColumn } from 'typeorm';
+import { Column, DeleteDateColumn, Entity, Index, VersionColumn } from 'typeorm';
 import { AppointmentSource, AppointmentStatus } from '@telemed/shared-types';
 import { TenantOwnedEntity } from '../../../../common/entities/tenant-owned.entity';
 
+// slot_id is unique only among appointments that still occupy their slot —
+// partial unique index `uq_appointment_slot_active` (migration 1700000023000,
+// not expressible as a TypeORM decorator). Cancelled / no-show / refunded
+// rows keep slot_id for history while the slot is re-bookable; see
+// SLOT_RELEASING_STATUSES in ../appointment-slot-release.ts.
 @Entity('appointments')
-@Unique('uq_appointment_slot', ['slotId'])
+@Index('idx_appointment_slot', ['slotId'])
 @Index('idx_appointment_tenant_status', ['tenantId', 'status'])
 @Index('idx_appointment_patient', ['patientId'])
 @Index('idx_appointment_doctor', ['doctorId'])
